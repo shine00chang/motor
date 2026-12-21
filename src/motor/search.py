@@ -10,7 +10,7 @@ from typing import Optional
 import matplotlib.pyplot as plt
 import numpy as np
 
-from post import Parameters, Results, design_sim
+from sim import Parameters, Results, sim 
 
 def search(min_params: Parameters, max_params: Parameters, n: int):
     """Run design_sim over a grid of Parameters between min_params and max_params.

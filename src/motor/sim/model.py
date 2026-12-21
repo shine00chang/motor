@@ -24,8 +24,7 @@ import numpy as np
 
 import femm  # pyfemm
 
-if TYPE_CHECKING:  # post.py imports this module, so only import its Parameters for type checking
-    from post import Parameters
+from .core import Parameters, Results
 
 MU0 = 1.25663706127e-6
 
@@ -258,7 +257,7 @@ def make_template(params: Parameters | None = None):
     template.json that records where each node sits, so design_sim knows how far to move it.
     """
     if params is None:
-        from post import Parameters  # imported here because post.py imports this module
+        from . import Parameters  # imported here because post.py imports this module
         params = Parameters()
     if params.S % 3:
         raise ValueError("S must be a multiple of 3")
@@ -299,7 +298,7 @@ def make_template(params: Parameters | None = None):
     return TEMPLATE_FEM
 
 
-def design_sim(params: Parameters, currents=None, filename=None) -> str:
+def make_sim(params: Parameters, currents=None, filename=None) -> str:
     """Move the template to params, set the excitation, save and solve. Returns the .fem path.
 
     currents: (iA, iB, iC) in amps. Default is a DC test with phase A at I_max and B, C at -I_max/2.
