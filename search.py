@@ -88,18 +88,16 @@ if __name__ == "__main__":
     # Example search: current limit and turns per coil
     lo = Parameters()
     lo.N = 10
-    lo.D = 0.0025  # m
+    lo.D = 0.005  # m
     lo.t_coil = 0.025  # m
     lo.t_nd = 0.0025  # m
     lo.R = 0.05
-    lo.cored = False
+    lo.cored = True 
 
     hi = copy.copy(lo)
     hi.N = 30
-    hi.D = 0.005
-    #hi.t_nd = 0.0064  # m
-    #hi.R = 0.1
-    hi.cored = True
+    hi.t_nd = 0.0064  # m
+    hi.R = 0.1
     
     points = search(lo, hi, 5)
     for p in points:
