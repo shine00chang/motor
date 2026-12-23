@@ -5,6 +5,8 @@ boundaries on the left and right edges and a model depth of R - R_in. From the b
 
     air margin | rotor backiron | magnets | air gap | coils + teeth | stator backiron | air margin
 
+The magnets are one pole pitch apart, centre to centre, with MAGNET_GAP of air between neighbours.
+
 make_template() builds the geometry, boundaries, materials and circuits once and saves it.
 design_sim(params) opens that template, moves the nodes to the geometry in params (whole layers and
 columns at a time, see _move_template), places the block
@@ -29,14 +31,16 @@ from .core import Parameters, Results
 MU0 = 1.25663706127e-6
 
 # Fixed modelling choices
-T_BACKIRON = 0.002  # m. backiron thickness, rotor and stator
+T_BACKIRON_ROTOR = 0.004  # m. backiron thickness, rotor and stator
+T_BACKIRON_STATOR = 0.004  # m. backiron thickness, rotor and stator
 AIR_MARGIN = 0.02  # m. air above and below the machine, closed with A = 0
 MU_MAGNET = 1.05  # relative permeability of the magnets (same value the analytic model uses)
-MAT_BACKIRON = "1010 Steel (hot rolled)"  # FEMM library names. Change here if your library dif[118;1:3ufers.
+MAT_BACKIRON = "1010 Steel (hot rolled)"  # FEMM library names. Change here if your library differs.
 MAT_CORE = "1010 Steel (hot rolled)"  # silicon steel, used for the teeth when params.cored
 MAT_MAGNET = "N38"  # defined in the template, remanence set from params.B_nd
 MESH_FINE = 0.002  # m. max element size in the magnets, gap and coils
 MESH_COARSE = 0.006  # m. max element size in the outer air
+MAGNET_GAP = 0.004  # m. air between neighbouring magnets. Each magnet is one pole pitch minus this wide
 
 # Block label groups, for the force and torque integrals in post.py
 GROUP_ROTOR = 1  # rotor backiron + magnets
@@ -79,21 +83,26 @@ def _geometry(params):
     r_mean = 0.5 * (params.R + params.R_in)
     W = 2 * np.pi * r_mean  # unrolled circumference
     wc = W / S  # coil width = 0.5 (R + R_in) * 2 pi / S
-    wm = W / P  # magnet width = 0.5 (R + R_in) * 2 pi / P
+    wm = W / P  # pole pitch = 0.5 (R + R_in) * 2 pi / P
+    wmag = wm - MAGNET_GAP  # magnet width. The gap is centred on each pole boundary
+    if wmag <= 0:
+        raise ValueError("MAGNET_GAP is wider than the pole pitch")
     wt = params.tooth_frac * wc  # tooth width
     s = 0.5 * (wc - wt)  # width of one copper side of a coil
 
     # y levels: 0 outer bottom, 1 rotor backiron bottom, 2 magnet bottom, 3 magnet top,
     # 4 coil bottom, 5 coil top, 6 stator backiron top, 7 outer top
-    y = np.cumsum([0, AIR_MARGIN, T_BACKIRON, params.t_nd, params.D, params.t_coil, T_BACKIRON, AIR_MARGIN])
+    y = np.cumsum([0, AIR_MARGIN, T_BACKIRON_ROTOR, params.t_nd, params.D, params.t_coil, T_BACKIRON_STATOR, AIR_MARGIN])
 
     nodes = {}
     for k in range(8):
         nodes[f"L{k}"] = (0.0, y[k])
         nodes[f"R{k}"] = (W, y[k])
-    for j in range(1, P):  # magnet boundaries
-        nodes[f"M{j}lo"] = (j * wm, y[2])
-        nodes[f"M{j}hi"] = (j * wm, y[3])
+    for j in range(P):  # magnet j: left edge "a", right edge "b"
+        nodes[f"M{j}alo"] = (j * wm + 0.5 * MAGNET_GAP, y[2])
+        nodes[f"M{j}ahi"] = (j * wm + 0.5 * MAGNET_GAP, y[3])
+        nodes[f"M{j}blo"] = ((j + 1) * wm - 0.5 * MAGNET_GAP, y[2])
+        nodes[f"M{j}bhi"] = ((j + 1) * wm - 0.5 * MAGNET_GAP, y[3])
     for i in range(S):  # per tooth: copper | tooth | copper
         x0 = i * wc
         if i > 0:
@@ -104,7 +113,7 @@ def _geometry(params):
         nodes[f"T{i}blo"] = (x0 + s + wt, y[4])
         nodes[f"T{i}bhi"] = (x0 + s + wt, y[5])
 
-    return dict(W=W, wc=wc, wm=wm, wt=wt, s=s, y=[float(v) for v in y], depth=params.R - params.R_in,
+    return dict(W=W, wc=wc, wm=wm, wmag=wmag, wt=wt, s=s, y=[float(v) for v in y], depth=params.R - params.R_in,
                 nodes={k: (float(a), float(b)) for k, (a, b) in nodes.items()})
 
 
@@ -115,8 +124,8 @@ def _segments(S, P):
     def chain(names):
         return [(a, b, None) for a, b in zip(names, names[1:])]
 
-    segs += chain(["L2"] + [f"M{j}lo" for j in range(1, P)] + ["R2"])
-    segs += chain(["L3"] + [f"M{j}hi" for j in range(1, P)] + ["R3"])
+    segs += chain(["L2"] + [f"M{j}{e}lo" for j in range(P) for e in "ab"] + ["R2"])
+    segs += chain(["L3"] + [f"M{j}{e}hi" for j in range(P) for e in "ab"] + ["R3"])
     for level, side in ((4, "lo"), (5, "hi")):
         names = [f"L{level}"]
         for i in range(S):
@@ -128,8 +137,9 @@ def _segments(S, P):
     for k in range(7):  # left and right edges, one periodic pair per layer
         segs.append((f"L{k}", f"L{k + 1}", f"per{k}"))
         segs.append((f"R{k}", f"R{k + 1}", f"per{k}"))
-    for j in range(1, P):
-        segs.append((f"M{j}lo", f"M{j}hi", None))
+    for j in range(P):
+        for e in "ab":
+            segs.append((f"M{j}{e}lo", f"M{j}{e}hi", None))
     for i in range(S):
         if i > 0:
             segs.append((f"C{i}lo", f"C{i}hi", None))
@@ -141,6 +151,7 @@ def _labels(params, geom):
     """Block labels: position, material, mesh size, circuit, magnetization, group and turns."""
     S, P, N = params.S, params.P, params.N
     y, W, wc, wm, wt, s = geom["y"], geom["W"], geom["wc"], geom["wm"], geom["wt"], geom["s"]
+    gap_mesh = MAGNET_GAP / 4  # the outer strips are only half a gap wide
     fine = min(MESH_FINE, params.D / 2, params.t_nd / 2)
     ymid = lambda a, b: 0.5 * (y[a] + y[b])
 
@@ -150,14 +161,17 @@ def _labels(params, geom):
 
     out = [
         label(W / 2, ymid(0, 1), "Air", MESH_COARSE),
-        label(W / 2, ymid(1, 2), MAT_BACKIRON, T_BACKIRON / 2, GROUP_ROTOR),
+        label(W / 2, ymid(1, 2), MAT_BACKIRON, T_BACKIRON_ROTOR / 2, GROUP_ROTOR),
         label(W / 2, ymid(3, 4), "Air", fine),
-        label(W / 2, ymid(5, 6), MAT_BACKIRON, T_BACKIRON / 2, GROUP_STATOR),
+        label(W / 2, ymid(5, 6), MAT_BACKIRON, T_BACKIRON_STATOR / 2, GROUP_STATOR),
         label(W / 2, ymid(6, 7), "Air", MESH_COARSE),
     ]
-    for j in range(P):  # alternating N-S magnets, full pole pitch wide
+    for j in range(P):  # alternating N-S magnets
         out.append(label((j + 0.5) * wm, ymid(2, 3), MAT_MAGNET, fine, GROUP_ROTOR,
                          magdir=90 if j % 2 == 0 else 270))
+    # air between the magnets: P - 1 gaps, plus the two half gaps at the periodic edges
+    for x in [j * wm for j in range(1, P)] + [0.25 * MAGNET_GAP, W - 0.25 * MAGNET_GAP]:
+        out.append(label(x, ymid(2, 3), "Air", gap_mesh, GROUP_ROTOR))
     core = MAT_CORE if params.cored else "Air"
     for i, (phase, sign) in enumerate(_winding(S, P)):
         x0, ym = i * wc, ymid(4, 5)
@@ -312,7 +326,8 @@ def make_sim(params: Parameters, currents=None, filename=None) -> str:
 
     geom = _geometry(params)
     if set(tpl["nodes"]) != set(geom["nodes"]):
-        raise ValueError(f"template was built for S={tpl['S']}, P={tpl['P']}; call make_template() again")
+        raise ValueError(f"the template (built for S={tpl['S']}, P={tpl['P']}) does not match this model's "
+                         "nodes; call make_template() again")
     if currents is None:
         currents = (params.I_max, -0.5 * params.I_max, -0.5 * params.I_max)
 

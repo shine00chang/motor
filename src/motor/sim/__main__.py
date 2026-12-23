@@ -2,7 +2,11 @@ from . import *
 
 params = Parameters()
 params.cored = True 
-params.N = 20
+params.N = 13
+params.R = 0.05
+params.D = 0.003
+params.t_coil = 0.01
+params.t_nd = 0.0032
 
 r = sim(params, graph=1)
 print(f"axial load (Maxwell stress):\t{r.axial_load_maxwell:.4e} N")

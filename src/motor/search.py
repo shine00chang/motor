@@ -10,10 +10,11 @@ from typing import Optional
 import matplotlib.pyplot as plt
 import numpy as np
 
-from sim import Parameters, Results, sim 
+from .sim import *
 
+RESULT_FIELDS = ["axial_load_maxwell", "axial_load_bn", "L_ph", "B_g", "holding_torque", "rpm_noload", "rpm_corner", "peak_power_uncapped"]
 def search(min_params: Parameters, max_params: Parameters, n: int):
-    """Run design_sim over a grid of Parameters between min_params and max_params.
+    """Run sim over a grid of Parameters between min_params and max_params.
 
     Every parameter that differs between min_params and max_params becomes an axis with n evenly
     spaced values; all combinations are simulated. Returns a list of Results (each carries its
@@ -48,7 +49,7 @@ def search(min_params: Parameters, max_params: Parameters, n: int):
 
     for k, params in enumerate(space, start=1):
         try:
-            results.append(design_sim(params))
+            results.append(sim(params))
         except Exception as e:
             n_dropped += 1
             print(f"[search] dropped point {k}/{n_total}: {e}")
@@ -70,13 +71,12 @@ def search(min_params: Parameters, max_params: Parameters, n: int):
     filename = f"design_search_out/design_search_out_{timestamp}.csv"
     print(f"[search] writing output points in {filename}...")
 
-    result_fields = ["axial_load_maxwell", "axial_load_bn", "L_ph", "B_g", "holding_torque", "rpm_noload", "rpm_corner", "peak_power_uncapped"]
     with open(filename, mode="w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=list(axes) + result_fields)
+        writer = csv.DictWriter(file, fieldnames=list(axes) + RESULT_FIELDS)
         writer.writeheader()
         for r in results:
             row = {name: getattr(r.params, name) for name in axes}
-            row.update({name: getattr(r, name) for name in result_fields})
+            row.update({name: getattr(r, name) for name in RESULT_FIELDS})
             writer.writerow({key: f"{val:.6g}" if isinstance(val, (float, np.floating)) else val
                              for key, val in row.items()})
 
@@ -88,16 +88,15 @@ if __name__ == "__main__":
     # Example search: current limit and turns per coil
     lo = Parameters()
     lo.N = 10
-    lo.D = 0.005  # m
-    lo.t_coil = 0.025  # m
+    lo.D = 0.001  # m
+    lo.t_coil = 0.01  # m
     lo.t_nd = 0.0025  # m
     lo.R = 0.05
     lo.cored = True 
 
     hi = copy.copy(lo)
     hi.N = 30
-    hi.t_nd = 0.0064  # m
-    hi.R = 0.1
+    hi.D = 0.005
     
     points = search(lo, hi, 5)
     for p in points:

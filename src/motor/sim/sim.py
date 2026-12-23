@@ -146,6 +146,8 @@ def sim(params: Parameters, graph=0) -> Results:
     if not graph:
         return results 
 
+    _load(path_noload)
+
     fig, ax = plt.subplots(figsize=(8, 5))
     ax.plot(rpm, T, 'b', label="torque")
     ax.plot(rpm, T_unc, 'b:', label="torque (uncapped current)")
@@ -159,7 +161,7 @@ def sim(params: Parameters, graph=0) -> Results:
 
     ax2 = ax.twinx()
     ax2.plot(rpm, P_mech, 'r', label="mechanical power")
-    ax2.plot(rpm, P_mech_unc, 'r:', label="mechanical power (uncapped current)")
+    # ax2.plot(rpm, P_mech_unc, 'r:', label="mechanical power (uncapped current)")
     ax2.plot(rpm, P_in, 'g--', label="electrical power")
     ax2.set_ylim(bottom=0)
     ax2.set_ylabel("power [W]")
